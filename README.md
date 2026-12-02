@@ -220,8 +220,14 @@ chosen line. Quote expressions to protect operators and parentheses from the she
 - Pentation `b^^^h`, the tetration again and again (`b^^^0 = 1`,
   `b^^^(h+1) = b^^(b^^^h)`), through `tet`: `pen(b, h)` is `b^^^h` written as a function,
   `plog(b, z)` is the penta-logarithm, the height `h` with `b^^^h = z`, and `proot(z, h)`
-  the penta-root, the base `b`. `tet` has the whole heights from `-2` on for every base
-  and the other heights, real or complex, for real bases above 1; other samples are gaps.
+  the penta-root, the base `b`. `tet` has the whole heights from `-2` on for every base,
+  and the other heights, real or complex, for the real bases above 1 and for many others:
+  the complex bases outside the Shell-Thron region (half a minute to minutes a sample),
+  the negative bases but `-1`, the real bases from `0.15` to 1, and the bases inside that
+  region next to the real axis (`1+i`). The penta-root of a complex value or at a complex
+  height is a search among the complex bases (minutes to hours a sample). A sample that
+  `tet` has no value for is a gap; `tet-line --help` lists in short what each of the six
+  functions takes (bases, heights, values), and `tet --help` in full.
 - Zeration, the operation before addition, is local: `a∘b`, `zer(a, b)` or `hyp0(a, b)`
   is `b + 1`, the successor of the second operand whatever the first is, and
   `zlog(a, c)` is `c - 1`, the `b` with `a∘b = c`. The first operand is still computed

@@ -55,8 +55,21 @@ calculation of the samples; constant coordinates keep 13. The results are kept a
 numbers, which hold 15 digits; fewer digits make tet faster for some bases.
 slog/ssrt run tet's --slog/--sroot modes; ssrt at non-integer heights can be slow.
 ^^^, pen, plog and proot run its --pen/--plog/--proot modes, about a second a sample
-(proot much longer): whole heights from -2 on for any base, other heights for real
-bases above 1. The zerations are local math.
+for a real base above 1 (proot much longer). The zerations are local math.
+What tet takes, in short (tet --help has it all); a sample that it has no value for is a gap:
+  b^^h        every base but the neutral ones on the edge of the Shell-Thron region
+              (e^-e; e^(1/e) is fine); 0 at whole heights only; every height but -2, -3, ...
+  slog(b,z)   those bases without 0 and 1; a value that b^^h takes
+  ssrt(z,h)   every value (0 at odd heights only); every height but 0, -1, -2, ...
+  b^^^h       whole heights from -2 on: every base. Other heights: real bases above 1;
+              complex bases outside the Shell-Thron region (half a minute to minutes a
+              sample); negative bases but -1; real bases from 0.15 to 1; bases inside the
+              region next to the real axis (1+i). Not 0, 1, -1, e^-e, i
+  plog(b,z)   the bases of b^^^h at other heights; a value whose way back under slog
+              reaches the fixed point of b^^z
+  proot(z,h)  a real value above 1 at a real height above 0; or a value of a size above 1
+              at a height with a real part above 0, one of them complex (a search: minutes
+              to hours a sample); the height 1 with every value
 Uses all available CPUs. Expressions without ^^, ^^^, tet, slog, ssrt, pen, plog or
 proot do not need tet.
 Failed/nonfinite samples leave gaps. Exploration never recalculates values.
