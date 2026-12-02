@@ -166,6 +166,9 @@ fn evaluate(
         Operation::Tetration => &[],
         Operation::SuperLog => &["-q", "--slog"],
         Operation::SuperRoot => &["-q", "--sroot"],
+        Operation::Pentation => &["-q", "--pen"],
+        Operation::PentaLog => &["-q", "--plog"],
+        Operation::PentaRoot => &["-q", "--proot"],
     };
     let output = Command::new(program)
         .args(mode)
@@ -521,6 +524,61 @@ printf '%s\n0\n' "$result"
             calls,
             "tet 1.25 -0.5 1.25 -0.5\nslog 2 1 1.25 -0.5\nsroot 1.25 -0.5 1.5 -1\n".repeat(2)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pentation_functions_run_the_quiet_pen_plog_and_proot_modes_with_operands_in_order() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("tet");
+        std::fs::write(
+            &program,
+            r#"#!/bin/sh
+if [ "$SILENT" != 1 ] || [ "$RAYON_NUM_THREADS" != 1 ]; then
+    echo 'incorrect environment' >&2
+    exit 2
+fi
+case "$#,$1,$2,$3" in
+    7,-q,--pen,13) result=1 ;;
+    7,-q,--plog,13) result=10 ;;
+    7,-q,--proot,13) result=100 ;;
+    *) echo 'incorrect invocation' >&2; exit 2 ;;
+esac
+printf '%s %s %s %s %s\n' "$2" "$4" "$5" "$6" "$7" >> "$0.calls"
+printf '%s\n0\n' "$result"
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut config = config(2);
+        config.from = Complex64::new(1.25, -0.5);
+        config.to = config.from;
+        // Zeration is worked out here: it runs nothing.
+        config.function = crate::expression::Expression::parse(
+            "x^^^x + plog(2+i, x) - proot(x, 1.5-i) + (0\u{2218}1)",
+        )
+        .unwrap();
+        let samples = calculate(&config, &program, 1, |_, _| {}).unwrap();
+        assert_eq!(samples.values, [Some(Complex64::new(-87.0, 0.0)); 2]);
+        let calls = std::fs::read_to_string(directory.path().join("tet.calls")).unwrap();
+        assert_eq!(
+            calls,
+            "--pen 1.25 -0.5 1.25 -0.5\n--plog 2 1 1.25 -0.5\n--proot 1.25 -0.5 1.5 -1\n".repeat(2)
+        );
+        // A constant of the command line asks for the same modes.
+        let (two, three) = (Complex64::new(2.0, 0.0), Complex64::new(3.0, 0.0));
+        for (operation, value) in [
+            (Operation::Pentation, 1.0),
+            (Operation::PentaLog, 10.0),
+            (Operation::PentaRoot, 100.0),
+        ] {
+            assert_eq!(
+                tet(&program, operation, two, three),
+                Ok(Complex64::new(value, 0.0))
+            );
+        }
     }
 
     #[cfg(unix)]

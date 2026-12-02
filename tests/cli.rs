@@ -28,6 +28,10 @@ fn help_and_argument_errors_do_not_need_a_display_or_tet() {
         "--auto-scale-frames",
         "--tet-prec N",
         "--console",
+        "pen(b,h) is b^^^h; plog(b,z) is the height h and proot(z,h) the base b",
+        "zer(a,b) (or hyp0) is a\u{2218}b, and zlog(a,c) = c - 1",
+        "lzer(x,y,b) = log_b(b^x + b^y)",
+        "lzinv(x,y,b) = log_b(b^x - b^y)",
     ] {
         assert!(String::from_utf8_lossy(&help.stdout).contains(option));
     }
@@ -37,6 +41,11 @@ fn help_and_argument_errors_do_not_need_a_display_or_tet() {
         vec!["2", "NaN", "0", "0", "1", "0"],
         vec!["2", "0", "0", "0", "1", "0", "1"],
         vec!["x^^", "0", "0", "1", "0"],
+        vec!["x^^^", "0", "0", "1", "0"],
+        vec!["2^^^^x", "0", "0", "1", "0"],
+        vec!["x\u{2218}", "0", "0", "1", "0"],
+        vec!["lzer(x,x)", "0", "0", "1", "0"],
+        vec!["zlog(x)", "0", "0", "1", "0"],
         vec!["sin(x,x)", "0", "0", "1", "0"],
         vec!["--expr=", "0", "0", "1", "0"],
         vec!["x", "0", "NaN", "1", "0"],
@@ -70,6 +79,8 @@ fn missing_tet_fails_before_opening_a_window() {
         vec!["2", "0", "0", "0", "1", "0", "2"],
         vec!["x^^x-x^x+x", "1", "0", "2", "0", "2"],
         vec!["ate(2,x)-ssrt(x,2)", "1", "0", "2", "0", "2"],
+        vec!["e^^^x", "1", "0", "2", "0", "2"],
+        vec!["plog(2,x)-proot(x,2)+pen(2,x)", "1", "0", "2", "0", "2"],
     ] {
         let output = command()
             .env("PATH", directory.path())
@@ -151,6 +162,23 @@ fn coordinate_expressions_run_tet_before_the_calculation_starts() {
         "13 1.5 0 2 0\n"
     );
 
+    // A pentation among the coordinates runs the mode of tet; the zerations need no tet.
+    let (code, stderr) = run(directory.path(), &["1/0", "2^^^2", "0", "3", "0", "2"]);
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("sample 1 at x=1.8371173070873836+0i"));
+    assert_eq!(
+        std::fs::read_to_string(directory.path().join("tet.args")).unwrap(),
+        "-q --pen 13 2 0 2 0\n"
+    );
+    let no_tet = tempfile::tempdir().unwrap();
+    let (code, stderr) = run(
+        no_tet.path(),
+        &["1/0", "7\u{2218}2 + zlog(9, 3)", "0", "9", "0", "2"],
+    );
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("sample 1 at x=5+0i"));
+    assert!(stderr.contains("no finite values"));
+
     // `--tet-prec` is for the samples: a constant keeps the 13 digits, wherever it stands.
     for args in [
         &["--tet-prec", "7", "1/0", "1.5^^2", "0", "3", "0", "2"][..],
@@ -193,6 +221,22 @@ fn all_nonfinite_expression_results_fail_without_needing_tet_or_a_display() {
     assert!(stderr.contains("expression returned a nonfinite value"));
     assert!(stderr.contains("no finite values"));
     assert!(!stderr.contains("could not run tet"));
+}
+
+#[test]
+fn zerations_are_local_math_that_needs_no_tet() {
+    let directory = tempfile::tempdir().unwrap();
+    // b^x = b^x: the logarithm of zero at every sample, and nothing asked tet for it.
+    let output = command()
+        .env("PATH", directory.path())
+        .args(["lzinv(x, zer(i, x) - 1, 2)", "0", "0", "1", "0", "2"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("expression returned a nonfinite value"));
+    assert!(stderr.contains("no finite values"));
+    assert!(!stderr.contains("tet executable"));
 }
 
 #[test]

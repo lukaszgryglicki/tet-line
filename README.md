@@ -2,8 +2,9 @@
 
 An OpenGL-backed Rust viewer for complex functions along any straight line in the
 complex plane. **All tetration (`^^`) is calculated by the external `tet` executable
-on PATH**, and so are its inverses `slog` and `ssrt`. Other arithmetic and functions
-are evaluated locally; this project contains no tetration implementation or
+on PATH**, and so are its inverses `slog` and `ssrt`, pentation (`^^^`) and its inverses
+`plog` and `proot`. Other arithmetic and functions, zeration (`∘`) among them, are
+evaluated locally; this project contains no tetration or pentation implementation or
 approximation.
 
 ## Build and run
@@ -68,6 +69,12 @@ and a point count.
 
 # Inverse tetration: the super-logarithm to base 2 and the super square root:
 ./target/release/tet-line 'ate(2, x) - ssrt(x, 2)' 1 0 2 0
+
+# Pentation to the base e from the height -3 to 1.5, with 64 samples:
+./target/release/tet-line 'e^^^x' -3 1.5 64
+
+# Zeration needs no tet: logarithmic zeration to the base 2, and i times the successor of x:
+./target/release/tet-line 'lzer(x, 1, 2) + i*(x∘x)' -4 6
 
 # Imaginary height line, -3i to 3i:
 ./target/release/tet-line 1.333 -0.06 0 -3 0 3
@@ -176,10 +183,13 @@ Expressions use the same syntax and functions as
 with `^^` added for tetration. `x` and `z` both denote the complex point along the
 chosen line. Quote expressions to protect operators and parentheses from the shell.
 
-- Operators: `+`, `-`, `*`, `/`, `^`, `^^`, unary signs and parentheses.
+- Operators: `+`, `-`, `*`, `/`, `^`, `^^`, `^^^`, `∘`, unary signs and parentheses.
   `^^` binds more tightly than `^`; both associate right and bind before unary
   signs: `a^^b^^c` means `a^^(b^^c)`, `a^^b^c` means `(a^^b)^c`, and `-x^2`
   means `-(x^2)`. Use parentheses when mixing powers and tetration.
+  `^^^` (pentation) binds more tightly than `^^` and associates right as well:
+  `a^^b^^^c` means `a^^(b^^^c)`. `∘` (zeration) binds less than `+` and associates
+  left: `1∘2+3` means `1∘(2+3)`, `a∘b∘c` means `(a∘b)∘c`.
 - Implicit multiplication: `2x`, `3i`, `2sin(x)`, `(x+1)(x-1)`.
   Constants: `i`/`j`, `pi`, `tau`, `e`, `inf`/`infinity`, `nan`; names are case-insensitive.
 - Named real constants (aliases after `/`): `pi`, `e`, `tau` (2 pi), `phi`/`golden`
@@ -207,9 +217,22 @@ chosen line. Quote expressions to protect operators and parentheses from the she
 - Inverse tetration, solving `b^^h = z` through `tet`: `slog(b, z)` (alias `ate`) is
   the super-logarithm, the height `h`; `ssrt(z, h)` (alias `sroot`) is the super-root,
   the base `b`. Both arguments can be expressions: `x^^x + ate(2+i, x) - ssrt(x, 1.5-i)`.
+- Pentation `b^^^h`, the tetration again and again (`b^^^0 = 1`,
+  `b^^^(h+1) = b^^(b^^^h)`), through `tet`: `pen(b, h)` is `b^^^h` written as a function,
+  `plog(b, z)` is the penta-logarithm, the height `h` with `b^^^h = z`, and `proot(z, h)`
+  the penta-root, the base `b`. `tet` has the whole heights from `-2` on for every base
+  and the other heights, real or complex, for real bases above 1; other samples are gaps.
+- Zeration, the operation before addition, is local: `a∘b`, `zer(a, b)` or `hyp0(a, b)`
+  is `b + 1`, the successor of the second operand whatever the first is, and
+  `zlog(a, c)` is `c - 1`, the `b` with `a∘b = c`. The first operand is still computed
+  and has to be a number: where it is not, the sample is a gap.
+  Logarithmic zeration is another operation, of three operands:
+  `lzer(x, y, b)` is `log_b(b^x + b^y)` and `lzinv(x, y, b)` is `log_b(b^x - b^y)`, its
+  inverse, both with principal logarithms (`lzer(a, a, 2)` is `a + 1`).
 - A line or base coordinate that is not a plain number is a constant expression in this
-  syntax without `x`/`z`, evaluated once to a finite real value (`^^`, `tet`, `slog` and
-  `ssrt` run `tet`): `tet-line 'sin(x)' -pi 0 tau/3 0`, `'pi*e^e-pow(2, 0.5)'`, `1.5^^2`.
+  syntax without `x`/`z`, evaluated once to a finite real value (`^^`, `^^^`, `tet`,
+  `slog`, `ssrt`, `pen`, `plog` and `proot` run `tet`): `tet-line 'sin(x)' -pi 0 tau/3 0`,
+  `'pi*e^e-pow(2, 0.5)'`, `1.5^^2`.
   As `base_re` it needs the point count, because a first argument that is not a plain
   number is otherwise the expression; the point count itself stays an integer.
 - The two points `plot_from` and `plot_to` are constant expressions of the same kind
@@ -232,7 +255,16 @@ tet -q --slog 13 b_re b_im z_re z_im
 tet -q --sroot 13 z_re z_im h_re h_im
 ```
 
-The `13` of those three commands is the number of significant digits that `tet` is asked
+Every evaluated `b^^^h` or `pen(b, h)`, `plog(b, z)` and `proot(z, h)` runs one of the
+three modes of pentation in the same way (a `tet` build of December 2026 or later):
+
+```text
+tet -q --pen 13 b_re b_im h_re h_im
+tet -q --plog 13 b_re b_im z_re z_im
+tet -q --proot 13 z_re z_im h_re h_im
+```
+
+The `13` of those commands is the number of significant digits that `tet` is asked
 for. `--tet-prec N` (or `--tet-prec=N`) asks for `N` instead, an integer from 1 to 15, in
 the calculation of the samples, which can be hundreds of thousands of runs. Constant
 coordinates such as `1.5^^2` are calculated once and keep the 13 digits, so the line does
@@ -246,11 +278,14 @@ stdout must contain the real and imaginary results as two numbers. The program
 uses all available CPU cores (up to the point count), with one `tet` process per
 worker at a time. Multiple `tet` operations within one sample run sequentially;
 their operands may themselves be expressions. Each child gets `RAYON_NUM_THREADS=1`
-to avoid nested oversubscription. Expressions without `^^`, `tet`, `slog` or `ssrt`
-never invoke `tet`. On 16 available CPUs, at most 16 samples are evaluated concurrently.
+to avoid nested oversubscription. Expressions without `^^`, `^^^`, `tet`, `slog`, `ssrt`,
+`pen`, `plog` or `proot` never invoke `tet`. On 16 available CPUs, at most 16 samples are
+evaluated concurrently.
 
 A super-root at a non-integer height can take seconds to minutes per sample, so
-start with a small point count. An inverse that `tet` cannot find and verify, such
+start with a small point count. A pentation or a penta-logarithm takes about a second
+per sample (64 samples of `e^^^x` take 5 seconds on 16 CPUs), a penta-root a quarter of
+a minute. An inverse that `tet` cannot find and verify, such
 as a value the base's tetration never takes, is a solver failure.
 
 Calculation happens once, with progress in the terminal, before the window opens

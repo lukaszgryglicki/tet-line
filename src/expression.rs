@@ -62,6 +62,12 @@ pub enum Operation {
     SuperLog,
     /// (value, height) -> the base with base^^height = value
     SuperRoot,
+    /// (base, height) -> base^^^height
+    Pentation,
+    /// (base, value) -> the height with base^^^height = value
+    PentaLog,
+    /// (value, height) -> the base with base^^^height = value
+    PentaRoot,
 }
 
 #[derive(Clone, Debug)]
@@ -79,7 +85,7 @@ impl Expr {
             Self::Constant(_) | Self::Variable => false,
             Self::Negate(arg) => arg.uses_tet(),
             Self::Binary(op, left, right) => {
-                matches!(op, BinaryOp::Tet) || left.uses_tet() || right.uses_tet()
+                matches!(op, BinaryOp::Tet | BinaryOp::Pen) || left.uses_tet() || right.uses_tet()
             }
             Self::Function(name, args) => {
                 solver_operation(name).is_some() || args.iter().any(Self::uses_tet)
@@ -116,10 +122,12 @@ impl Expr {
                     BinaryOp::Div => a / b,
                     BinaryOp::Pow => a.powc(b),
                     BinaryOp::Tet => tet(Operation::Tetration, a, b)?,
+                    BinaryOp::Pen => tet(Operation::Pentation, a, b)?,
+                    BinaryOp::Zer => beside(a, b, 1.0),
                 }
             }
             Self::Function(name, args) => {
-                let mut values = [C::new(0.0, 0.0); 2];
+                let mut values = [C::new(0.0, 0.0); 3];
                 for (value, arg) in values.iter_mut().zip(args) {
                     *value = arg.evaluate(x, tet)?;
                 }
@@ -145,8 +153,73 @@ fn solver_operation(name: &str) -> Option<Operation> {
         "tet" => Some(Operation::Tetration),
         "slog" | "ate" => Some(Operation::SuperLog),
         "ssrt" | "sroot" => Some(Operation::SuperRoot),
+        "pen" => Some(Operation::Pentation),
+        "plog" => Some(Operation::PentaLog),
+        "proot" => Some(Operation::PentaRoot),
         _ => None,
     }
+}
+
+/// Zeration `a∘b = b + 1` and its inverse `zlog(a, c) = c - 1`: the successor or the
+/// predecessor of the second operand. The first one is only computed and, as in `tet`,
+/// has to have a value.
+fn beside(first: C, second: C, step: f64) -> C {
+    if first.is_nan() {
+        C::new(f64::NAN, f64::NAN)
+    } else {
+        second + step
+    }
+}
+
+/// `w` with its imaginary part in `(-pi, pi]`: the principal logarithm of `e^w`.
+fn principal(w: C) -> C {
+    use std::f64::consts::{PI, TAU};
+    let mut im = w.im - (w.im / TAU).round() * TAU;
+    if im <= -PI {
+        im += TAU;
+    } else if im > PI {
+        im -= TAU;
+    }
+    C::new(w.re, im)
+}
+
+/// Logarithmic zeration `log_b(b^x + b^y)` and, without `sum`, its inverse
+/// `log_b(b^x - b^y)`, with principal logarithms. As in `tet` the larger power is taken
+/// out, so that neither can overflow: with `u = x Log b` and `v = y Log b` they are
+/// `Log(e^u +- e^v) / Log b`.
+fn log_zeration(x: C, y: C, base: C, sum: bool) -> C {
+    let rate = base.ln();
+    let (u, v) = (x * rate, y * rate);
+    if u.im == 0.0 && v.im == 0.0 && rate.im == 0.0 {
+        // Real powers of a positive base: a small difference of them keeps its digits.
+        let (large, small) = if u.re >= v.re {
+            (u.re, v.re)
+        } else {
+            (v.re, u.re)
+        };
+        let gap = small - large;
+        let rest = if sum {
+            gap.exp().ln_1p()
+        } else {
+            (-gap.exp_m1()).ln()
+        };
+        // A smaller power minus a larger one: the logarithm of a negative number.
+        let turn = if sum || u.re >= v.re {
+            0.0
+        } else {
+            std::f64::consts::PI
+        };
+        return C::new(large + rest, turn) / rate.re;
+    }
+    let first = u.re >= v.re;
+    let (large, small) = if first { (u, v) } else { (v, u) };
+    let power = (small - large).exp();
+    let inner = match (sum, first) {
+        (true, _) => power + 1.0,
+        (false, true) => -power + 1.0,
+        (false, false) => power - 1.0,
+    };
+    principal(large + unsigned_zeros(inner).ln()) / rate
 }
 
 fn eval_function(name: &str, args: &[C]) -> C {
@@ -246,6 +319,10 @@ fn eval_function(name: &str, args: &[C]) -> C {
         "avg" => (a + args[1]) / 2.0,
         "gamma" | "tgamma" => complex_gamma(a),
         "factorial" | "fact" => complex_gamma(a + one),
+        "zer" | "hyp0" => beside(a, args[1], 1.0),
+        "zlog" => beside(a, args[1], -1.0),
+        "lzer" => log_zeration(a, args[1], args[2], true),
+        "lzinv" => log_zeration(a, args[1], args[2], false),
         _ => unreachable!("function names are validated while parsing"),
     }
 }
@@ -313,7 +390,9 @@ fn function_arity(name: &str) -> Option<(usize, usize)> {
         | "fact" => Some((1, 1)),
         "pow" | "powc" | "powf" | "powi" | "powu" | "root" | "scale" | "unscale" | "fdiv"
         | "complex" | "rect" | "new" | "polar" | "from_polar" | "minabs" | "maxabs" | "avg"
-        | "expf" | "tet" | "slog" | "ate" | "ssrt" | "sroot" => Some((2, 2)),
+        | "expf" | "tet" | "slog" | "ate" | "ssrt" | "sroot" | "pen" | "plog" | "proot" | "zer"
+        | "hyp0" | "zlog" => Some((2, 2)),
+        "lzer" | "lzinv" => Some((3, 3)),
         "log" => Some((1, 2)),
         _ => None,
     }
@@ -376,6 +455,8 @@ enum BinaryOp {
     Div,
     Pow,
     Tet,
+    Pen,
+    Zer,
 }
 
 #[derive(Debug)]
@@ -394,6 +475,8 @@ enum TokenKind {
     Slash,
     Caret,
     Tet,
+    Pen,
+    Zer,
     LParen,
     RParen,
     Comma,
@@ -424,8 +507,10 @@ impl Parser {
                 TokenKind::Minus => (BinaryOp::Sub, 1, false, false),
                 TokenKind::Star => (BinaryOp::Mul, 2, false, false),
                 TokenKind::Slash => (BinaryOp::Div, 2, false, false),
+                TokenKind::Zer => (BinaryOp::Zer, 0, false, false),
                 TokenKind::Caret => (BinaryOp::Pow, 4, true, false),
                 TokenKind::Tet => (BinaryOp::Tet, 5, true, false),
+                TokenKind::Pen => (BinaryOp::Pen, 6, true, false),
                 TokenKind::Number(_) | TokenKind::Ident(_) | TokenKind::LParen => {
                     (BinaryOp::Mul, 2, false, true)
                 }
@@ -545,13 +630,20 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             '*' | '\u{b7}' => TokenKind::Star,
             '/' | '\u{f7}' => TokenKind::Slash,
             '^' => {
-                if chars.get(i + 1).is_some_and(|&(_, next)| next == '^') {
-                    i += 1;
-                    TokenKind::Tet
-                } else {
-                    TokenKind::Caret
+                let carets = chars[i..].iter().take_while(|&&(_, c)| c == '^').count();
+                match carets {
+                    1 => TokenKind::Caret,
+                    2 => {
+                        i += 1;
+                        TokenKind::Tet
+                    }
+                    _ => {
+                        i += 2;
+                        TokenKind::Pen
+                    }
                 }
             }
+            '\u{2218}' => TokenKind::Zer,
             '(' => TokenKind::LParen,
             ')' => TokenKind::RParen,
             ',' => TokenKind::Comma,
@@ -1035,6 +1127,7 @@ mod tests {
                         Operation::Tetration => tet,
                         Operation::SuperLog => slog,
                         Operation::SuperRoot => ssrt,
+                        _ => unreachable!("these expressions have no pentation"),
                     })
                 })
                 .unwrap();
@@ -1115,13 +1208,284 @@ mod tests {
     }
 
     #[test]
+    fn pentation_binds_tighter_than_tetration_and_associates_right() {
+        // The stand-in adds its operands, and tells a pentation by one more.
+        for (source, expected, calls_expected) in [
+            ("2^^^3", 6.0, vec![(Operation::Pentation, 2.0, 3.0)]),
+            ("pen(2, 3)", 6.0, vec![(Operation::Pentation, 2.0, 3.0)]),
+            ("PEN(2, 3)", 6.0, vec![(Operation::Pentation, 2.0, 3.0)]),
+            (
+                "2^^3^^^2",
+                8.0,
+                vec![
+                    (Operation::Pentation, 3.0, 2.0),
+                    (Operation::Tetration, 2.0, 6.0),
+                ],
+            ),
+            (
+                "2^^^3^^2",
+                8.0,
+                vec![
+                    (Operation::Pentation, 2.0, 3.0),
+                    (Operation::Tetration, 6.0, 2.0),
+                ],
+            ),
+            (
+                "2^^^3^^^2",
+                9.0,
+                vec![
+                    (Operation::Pentation, 3.0, 2.0),
+                    (Operation::Pentation, 2.0, 6.0),
+                ],
+            ),
+            ("2^^^3^2", 36.0, vec![(Operation::Pentation, 2.0, 3.0)]),
+            ("2^3^^^2", 64.0, vec![(Operation::Pentation, 3.0, 2.0)]),
+            ("-2^^^2", -5.0, vec![(Operation::Pentation, 2.0, 2.0)]),
+            ("2^^^-3", 0.0, vec![(Operation::Pentation, 2.0, -3.0)]),
+            ("2*3^^^2", 12.0, vec![(Operation::Pentation, 3.0, 2.0)]),
+            ("2 3^^^2", 12.0, vec![(Operation::Pentation, 3.0, 2.0)]),
+        ] {
+            let mut calls = Vec::new();
+            let value = Expression::parse(source)
+                .unwrap()
+                .evaluate(C::new(0.0, 0.0), &mut |operation, a, b| {
+                    calls.push((operation, a, b));
+                    let more = f64::from(u8::from(operation == Operation::Pentation));
+                    Ok::<_, ()>(a + b + more)
+                })
+                .unwrap();
+            assert_close(value, C::new(expected, 0.0));
+            assert_eq!(calls.len(), calls_expected.len(), "{source}");
+            for ((operation, a, b), (expected_operation, expected_a, expected_b)) in
+                calls.into_iter().zip(calls_expected)
+            {
+                assert_eq!(operation, expected_operation, "{source}");
+                assert_close(a, C::new(expected_a, 0.0));
+                assert_close(b, C::new(expected_b, 0.0));
+            }
+        }
+    }
+
+    #[test]
+    fn pentation_functions_pass_their_operands_to_tet_in_order_and_preserve_errors() {
+        let x = C::new(1.3, -0.2);
+        let (pen, plog, proot) = (C::new(4.0, 5.0), C::new(6.0, 7.0), C::new(8.0, 9.0));
+        let run = |source: &str| {
+            let mut calls = Vec::new();
+            let value = Expression::parse(source)
+                .unwrap()
+                .evaluate(x, &mut |operation, a, b| {
+                    calls.push((operation, a, b));
+                    Ok::<_, ()>(match operation {
+                        Operation::Pentation => pen,
+                        Operation::PentaLog => plog,
+                        Operation::PentaRoot => proot,
+                        _ => C::new(0.0, 0.0),
+                    })
+                })
+                .unwrap();
+            (value, calls)
+        };
+        let (value, calls) = run("x^^^x + plog(2+i, x) - proot(x, 1.5-i)");
+        assert_close(value, pen + plog - proot);
+        assert_eq!(
+            calls,
+            [
+                (Operation::Pentation, x, x),
+                (Operation::PentaLog, C::new(2.0, 1.0), x),
+                (Operation::PentaRoot, x, C::new(1.5, -1.0)),
+            ]
+        );
+        let (value, calls) = run("2PLOG(x, proot(3, x)^^^i)");
+        assert_close(value, 2.0 * plog);
+        assert_eq!(
+            calls,
+            [
+                (Operation::PentaRoot, C::new(3.0, 0.0), x),
+                (Operation::Pentation, proot, C::new(0.0, 1.0)),
+                (Operation::PentaLog, x, pen),
+            ]
+        );
+        for source in ["2^^^x", "pen(2, x)", "plog(2, x)", "sin(proot(x, 2))"] {
+            assert!(Expression::parse(source).unwrap().uses_tet(), "{source}");
+        }
+        for source in ["pen(x)", "plog()", "proot(x, 2, 3)", "proot", "pen x, 2"] {
+            let error = Expression::parse(source).unwrap_err();
+            assert!(error.contains("byte"), "{source}: {error}");
+        }
+        let mut calls = Vec::new();
+        let result = Expression::parse("plog(proot(x, 2), x) + x^^^2")
+            .unwrap()
+            .evaluate(C::new(2.0, 3.0), &mut |operation, _, _| {
+                calls.push(operation);
+                Err::<C, _>("solver failed")
+            });
+        assert_eq!(result, Err("solver failed"));
+        assert_eq!(calls, [Operation::PentaRoot]);
+    }
+
+    #[test]
+    fn zeration_is_the_successor_of_its_second_operand_and_binds_least() {
+        let x = C::new(0.7, 0.3);
+        for (source, expected) in [
+            ("2\u{2218}3", C::new(4.0, 0.0)),
+            ("zer(2, 3)", C::new(4.0, 0.0)),
+            ("hyp0(i, 3)", C::new(4.0, 0.0)),
+            ("ZER(7, x)", x + 1.0),
+            ("zer(2+3i, 4-5i)", C::new(5.0, -5.0)),
+            ("zlog(2, 4)", C::new(3.0, 0.0)),
+            ("zlog(x, x\u{2218}x)", x),
+            ("x\u{2218}zlog(i, x)", x),
+            // The sign binds less than a sum and groups from the left.
+            ("1\u{2218}2+3", C::new(6.0, 0.0)),
+            ("(1\u{2218}2)+3", C::new(6.0, 0.0)),
+            ("1\u{2218}2\u{2218}3", C::new(4.0, 0.0)),
+            ("2*3\u{2218}4*5", C::new(21.0, 0.0)),
+            ("-1\u{2218}2", C::new(3.0, 0.0)),
+            ("2\u{2218}-3", C::new(-2.0, 0.0)),
+            ("2 \u{2218} 3", C::new(4.0, 0.0)),
+            ("sin(0\u{2218}x)^2 + cos(0\u{2218}x)^2", C::new(1.0, 0.0)),
+            // The recurrence that makes it the rank below addition.
+            ("3 + (4 + 1) - (3\u{2218}(3 + 4))", C::new(0.0, 0.0)),
+            // The first operand may be any number, an infinite one too.
+            ("zer(inf, 2)", C::new(3.0, 0.0)),
+            ("zer(1/x, 2)", C::new(3.0, 0.0)),
+        ] {
+            assert_close(eval(source, x), expected);
+        }
+        // What has no value is no operand, as in tet.
+        for source in ["zer(0/0, 2)", "zlog(nan, 2)", "nan\u{2218}2", "zer(2, nan)"] {
+            assert!(eval(source, x).is_nan(), "{source}");
+        }
+        // It runs nothing, and its first operand is computed.
+        assert!(!Expression::parse("x\u{2218}x + lzer(x, 1, 2)")
+            .unwrap()
+            .uses_tet());
+        assert!(Expression::parse("2^^x\u{2218}1").unwrap().uses_tet());
+        assert!(Expression::parse("x\u{2218}1").unwrap().uses_variable());
+        let result = Expression::parse("zer(2^^x, 1)")
+            .unwrap()
+            .evaluate(x, &mut |_, _, _| Err::<C, _>("solver failed"));
+        assert_eq!(result, Err("solver failed"));
+    }
+
+    #[test]
+    fn logarithmic_zeration_and_its_inverse_have_the_values_of_tet() {
+        let x = C::new(0.7, 0.3);
+        // mpmath, 60 digits: the references of the tests of tet.
+        for (source, re, im) in [
+            ("lzer(2, 3, e)", 3.313261687518223, 0.0),
+            ("lzer(3, 5, 100)", 5.000021713638431, 0.0),
+            (
+                "lzer(0, i*pi/2, e)",
+                0.34657359027997264,
+                std::f64::consts::FRAC_PI_4,
+            ),
+            (
+                "lzer(1+2i, 3-i, 2+i)",
+                3.0315466347330824,
+                -0.9568542109511806,
+            ),
+            ("lzer(0.3, -1.7, 0.25)", -1.7437314206251697, 0.0),
+            ("lzer(1, 2, -2)", 0.04642032354540813, -0.2103936242079302),
+            (
+                "lzer(40+3i, 41-2i, 3)",
+                41.20826443251347,
+                -2.172503283111725,
+            ),
+            ("lzer(700i, 3, e)", 2.9577249757070226, 0.02825592455712083),
+            ("lzinv(3, 4, 2)", 3.0, 4.532360141827194),
+            ("lzinv(3, 2, 1/2)", 3.0, -4.532360141827194),
+            ("lzinv(2, 3, 1/2)", 3.0, 0.0),
+            ("lzinv(pi, e, 10)", 2.935870083499807, 0.0),
+            ("lzinv(e, pi, 10)", 2.935870083499807, 1.3643763538418414),
+            (
+                "lzinv(1+2i, 3-i, 2+i)",
+                1.2817865190791637,
+                -3.9758298229781793,
+            ),
+            (
+                "lzinv(3-i, 1+2i, 2+i)",
+                2.9705070943606776,
+                -1.044842080775817,
+            ),
+            // Powers that nearly cancel keep their digits.
+            ("lzinv(2 + 1e-9, 2, e)", -18.723265753706044, 0.0),
+            ("lzer(2, 2 + 1e-9, e)", 2.6931471810599454, 0.0),
+        ] {
+            let value = eval(source, x);
+            let expected = C::new(re, im);
+            assert!(
+                (value - expected).norm() <= 1e-13 * expected.norm().max(1.0),
+                "{source}: expected {expected}, got {value}"
+            );
+        }
+        for (source, expected) in [
+            // With the base 2 a∘a is a + 1, with sqrt(2) a + 2, with 1/2 a - 1.
+            ("lzer(3, 3, 2)", C::new(4.0, 0.0)),
+            ("lzer(3, 3, sqrt2)", C::new(5.0, 0.0)),
+            ("lzer(3, 3, 1/2)", C::new(2.0, 0.0)),
+            ("lzinv(4, 3, 2)", C::new(3.0, 0.0)),
+            // Commutative, associative, and addition distributes over it.
+            ("lzer(x, 2, 3) - lzer(2, x, 3)", C::new(0.0, 0.0)),
+            (
+                "lzer(lzer(1, x, 3), 4, 3) - lzer(1, lzer(x, 4, 3), 3)",
+                C::new(0.0, 0.0),
+            ),
+            ("5 + lzer(1, x, 3) - lzer(6, x + 5, 3)", C::new(0.0, 0.0)),
+            ("lzinv(lzer(x, 3-2i, 1.5+i), 3-2i, 1.5+i)", x),
+            ("lzer(lzinv(5, x, 7), x, 7)", C::new(5.0, 0.0)),
+            // Neither power is formed: none can overflow.
+            ("lzer(1e300, 1e300, 2) - 1e300", C::new(0.0, 0.0)),
+            ("lzer(1e30, 1, e)/1e30", C::new(1.0, 0.0)),
+            ("lzer(-1e30, 1, e)", C::new(1.0, 0.0)),
+        ] {
+            assert_close(eval(source, x), expected);
+        }
+        // Real operands with a positive base stay real, a larger power taken away has pi/ln b.
+        for source in [
+            "lzer(2, 3, e)",
+            "lzer(x - x + 2, 3, 0.5)",
+            "lzinv(3, 2, 10)",
+        ] {
+            assert_eq!(eval(source, x).im, 0.0, "{source}");
+        }
+        // The logarithm of zero, and the bases 0 and 1, have no value: a gap in the plot.
+        for source in [
+            "lzinv(3, 3, 2)",
+            "lzinv(x, x, 2)",
+            "lzer(1, 2, 1)",
+            "lzer(1, 2, 0)",
+            "lzinv(1, 2, 1)",
+        ] {
+            assert!(!eval(source, x).is_finite(), "{source}");
+        }
+        for source in [
+            "lzer(x)",
+            "lzer(x, 2)",
+            "lzinv(1, 2, 3, 4)",
+            "lzer",
+            "zer(x)",
+            "zlog()",
+        ] {
+            let error = Expression::parse(source).unwrap_err();
+            assert!(error.contains("byte"), "{source}: {error}");
+        }
+    }
+
+    #[test]
     fn rejects_invalid_syntax_unknown_functions_and_wrong_arities() {
         for source in [
             "",
             "2+",
             "x^^",
             "^^x",
-            "2^^^3",
+            "x^^^",
+            "^^^x",
+            "2^^^^3",
+            "2^^ ^3",
+            "x\u{2218}",
+            "\u{2218}x",
             "2^ ^3",
             "sin()",
             "sin(x,x)",

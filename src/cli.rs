@@ -21,9 +21,14 @@ The two ends of the line are four real coordinates, or two complex points:
 The number of points defaults to 512 and must be at least 2.
 Line/base coordinates must be finite; negative arguments need no extra flags.
 Quote expressions. x (or z) is the complex point on the argument line.
-Operators: + - * / ^ ^^, parentheses and implicit multiplication (2x, 3i).
+Operators: + - * / ^ ^^ ^^^ \u{2218}, parentheses and implicit multiplication (2x, 3i).
 ^^ is tetration and binds tighter than ^; both associate right, before unary -.
 tet(b,h) is b^^h written as a function.
+^^^ is pentation, b^^^(h+1) = b^^(b^^^h): it binds tighter than ^^ and associates right.
+pen(b,h) is b^^^h; plog(b,z) is the height h and proot(z,h) the base b in b^^^h = z.
+a\u{2218}b is zeration, b + 1 whatever a is; it binds less than + and associates left.
+zer(a,b) (or hyp0) is a\u{2218}b, and zlog(a,c) = c - 1 is the b in a\u{2218}b = c.
+lzer(x,y,b) = log_b(b^x + b^y) is logarithmic zeration, lzinv(x,y,b) = log_b(b^x - b^y).
 Constants: i, j, pi, tau, e. Functions match rust-opengl-complex-drawer, including
 sin, cos, tan, exp, ln, log, sqrt, abs, arg, re, im, conj, pow, gamma and factorial.
 A zero has no sign, as in tet: sqrt(-4) is 2i and ln(-1) is pi i.
@@ -37,7 +42,7 @@ gompertz, soldner, laplace, parabolic, deg/degree, niven, twinprime, mertens.
 Unicode aliases: \u{3c0}, \u{3c4}, \u{3c6}, \u{3b3}, \u{3b7}, \u{3a9}, \u{3d6} (lemniscate), \
 \u{221a}2, \u{221a}3, \u{221a}5, \u{221a}\u{3c0}.
 A coordinate that is not a plain number is a constant expression without x or z,
-evaluated once (^^, tet, slog and ssrt run tet) to a finite real value: -pi 0 tau/3 0,
+evaluated once (^^, ^^^ and the functions of tet run tet) to a finite real value: -pi 0 tau/3 0,
 'pi*e^e-pow(2, 0.5)' or 1.5^^2; as base_re it needs number_of_points.
 plot_from and plot_to are such expressions with a finite complex value:
 'e^-e' e, -2-i 2+i or 'exp(i*pi/4)' '2^^0.5'.
@@ -49,7 +54,11 @@ Each ^^ or tet(b,h) runs PATH's tet at 13-digit precision; other math is local.
 calculation of the samples; constant coordinates keep 13. The results are kept as f64
 numbers, which hold 15 digits; fewer digits make tet faster for some bases.
 slog/ssrt run tet's --slog/--sroot modes; ssrt at non-integer heights can be slow.
-Uses all available CPUs. Expressions without ^^, tet, slog or ssrt do not need tet.
+^^^, pen, plog and proot run its --pen/--plog/--proot modes, about a second a sample
+(proot much longer): whole heights from -2 on for any base, other heights for real
+bases above 1. The zerations are local math.
+Uses all available CPUs. Expressions without ^^, ^^^, tet, slog, ssrt, pen, plog or
+proot do not need tet.
 Failed/nonfinite samples leave gaps. Exploration never recalculates values.
 x = position along the complex argument line, y = Re(result), z = Im(result).
 
@@ -103,6 +112,8 @@ Examples: tet-line 'x^^x-x^x+x' 1 0 2 0
           tet-line --tet-prec 6 '2^^x' -1 3
           tet-line 'slog(2,x)' -2+i 6-i --anim '2+i;6+i;100;5'
           tet-line 'slog(2,x)' -2+i 6-i --anim '2+i;6+i;100;5' --mp4=slog.mp4 --yaw 20
+          tet-line 'e^^^x' -3 1.5 64
+          tet-line 'lzer(x, 1, 2) + i*(x\u{2218}x)' -4 6
           tet-line 'x^x' -3+3i 2-3i --anim '-3-3i;2+3i;512;16' --mp4=turn.mp4 --auto-rotation
           tet-line 'x^x' -3+3i 2-3i --anim '-3-3i;2+3i;512;16' --auto-scale-frames
 ";
